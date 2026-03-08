@@ -65,6 +65,7 @@ mod error_code;
 mod external_agent_config_api;
 mod filters;
 mod fuzzy_file_search;
+mod macos_proxy_env;
 mod message_processor;
 mod models;
 mod outgoing_message;
@@ -342,6 +343,8 @@ pub async fn run_main_with_transport(
     default_analytics_enabled: bool,
     transport: AppServerTransport,
 ) -> IoResult<()> {
+    macos_proxy_env::ensure_proxy_env_from_macos_network_settings();
+
     let (transport_event_tx, mut transport_event_rx) =
         mpsc::channel::<TransportEvent>(CHANNEL_CAPACITY);
     let (outgoing_tx, mut outgoing_rx) = mpsc::channel::<OutgoingEnvelope>(CHANNEL_CAPACITY);
