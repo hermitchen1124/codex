@@ -69,22 +69,31 @@ impl ProxySettings {
 
 #[cfg(target_os = "macos")]
 fn set_env_if_unset(keys: &[&str], value: &str) -> bool {
-    if keys.iter().any(|key| {
+    let existing_value = keys.iter().find_map(|key| {
         std::env::var(key)
             .ok()
-            .is_some_and(|existing| !existing.trim().is_empty())
-    }) {
-        return false;
-    }
+            .map(|existing| existing.trim().to_string())
+            .filter(|existing| !existing.is_empty())
+    });
+    let value_to_apply = existing_value.as_deref().unwrap_or(value);
 
+    let mut changed = false;
     for key in keys {
+        let already_set = std::env::var(key)
+            .ok()
+            .is_some_and(|existing| !existing.trim().is_empty());
+        if already_set {
+            continue;
+        }
         // SAFETY: this is only called from synchronous process entrypoints before the Tokio runtime
         // and worker threads are created.
         unsafe {
-            std::env::set_var(key, value);
+            std::env::set_var(key, value_to_apply);
         }
+        changed = true;
     }
-    true
+
+    changed
 }
 
 #[cfg(target_os = "macos")]
@@ -175,7 +184,55 @@ mod tests {
     use super::ProxySettings;
     use super::format_proxy_url;
     use super::parse_scutil_proxy_output;
+    use super::set_env_if_unset;
     use pretty_assertions::assert_eq;
+    use serial_test::serial;
+
+    const PROXY_ENV_KEYS: &[&str] = &[
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ];
+
+    struct EnvGuard {
+        original_values: std::collections::HashMap<&'static str, Option<std::ffi::OsString>>,
+    }
+
+    impl EnvGuard {
+        fn new(keys: &'static [&'static str]) -> Self {
+            let mut original_values = std::collections::HashMap::new();
+            for key in keys {
+                original_values.insert(*key, std::env::var_os(key));
+            }
+            Self { original_values }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (key, value) in &self.original_values {
+                // SAFETY: tests in this module use `serial` to avoid concurrent env mutation.
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(*key, value),
+                        None => std::env::remove_var(*key),
+                    }
+                }
+            }
+        }
+    }
+
+    fn clear_proxy_env_vars() {
+        for key in PROXY_ENV_KEYS {
+            // SAFETY: tests in this module use `serial` to avoid concurrent env mutation.
+            unsafe {
+                std::env::remove_var(key);
+            }
+        }
+    }
 
     #[test]
     fn parse_scutil_proxy_output_reads_http_https_and_socks_entries() {
@@ -242,6 +299,50 @@ mod tests {
         assert_eq!(
             format_proxy_url("http", Some("::1"), Some(7897)),
             Some("http://[::1]:7897".to_string())
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn set_env_if_unset_sets_both_aliases_when_missing() {
+        let _guard = EnvGuard::new(PROXY_ENV_KEYS);
+        clear_proxy_env_vars();
+
+        assert_eq!(
+            set_env_if_unset(&["HTTP_PROXY", "http_proxy"], "http://127.0.0.1:7897"),
+            true
+        );
+        assert_eq!(
+            std::env::var("HTTP_PROXY").ok(),
+            Some("http://127.0.0.1:7897".to_string())
+        );
+        assert_eq!(
+            std::env::var("http_proxy").ok(),
+            Some("http://127.0.0.1:7897".to_string())
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn set_env_if_unset_backfills_missing_alias_from_existing_value() {
+        let _guard = EnvGuard::new(PROXY_ENV_KEYS);
+        clear_proxy_env_vars();
+        // SAFETY: tests in this module use `serial` to avoid concurrent env mutation.
+        unsafe {
+            std::env::set_var("HTTP_PROXY", "http://127.0.0.1:1111");
+        }
+
+        assert_eq!(
+            set_env_if_unset(&["HTTP_PROXY", "http_proxy"], "http://127.0.0.1:7897"),
+            true
+        );
+        assert_eq!(
+            std::env::var("HTTP_PROXY").ok(),
+            Some("http://127.0.0.1:1111".to_string())
+        );
+        assert_eq!(
+            std::env::var("http_proxy").ok(),
+            Some("http://127.0.0.1:1111".to_string())
         );
     }
 }
