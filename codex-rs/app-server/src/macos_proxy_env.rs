@@ -3,10 +3,6 @@ pub(crate) fn ensure_proxy_env_from_macos_network_settings() {}
 
 #[cfg(target_os = "macos")]
 pub(crate) fn ensure_proxy_env_from_macos_network_settings() {
-    if has_any_proxy_env_var() {
-        return;
-    }
-
     let Ok(output) = read_scutil_proxy_output() else {
         return;
     };
@@ -72,24 +68,6 @@ impl ProxySettings {
 }
 
 #[cfg(target_os = "macos")]
-fn has_any_proxy_env_var() -> bool {
-    [
-        "HTTP_PROXY",
-        "http_proxy",
-        "HTTPS_PROXY",
-        "https_proxy",
-        "ALL_PROXY",
-        "all_proxy",
-    ]
-    .iter()
-    .any(|key| {
-        std::env::var(key)
-            .ok()
-            .is_some_and(|value| !value.trim().is_empty())
-    })
-}
-
-#[cfg(target_os = "macos")]
 fn set_env_if_unset(keys: &[&str], value: &str) -> bool {
     if keys.iter().any(|key| {
         std::env::var(key)
@@ -100,8 +78,8 @@ fn set_env_if_unset(keys: &[&str], value: &str) -> bool {
     }
 
     for key in keys {
-        // SAFETY: this function is called during app-server startup before worker threads are
-        // spawned; mutating process env here is race-free and intentionally scoped to this process.
+        // SAFETY: this is only called from synchronous process entrypoints before the Tokio runtime
+        // and worker threads are created.
         unsafe {
             std::env::set_var(key, value);
         }

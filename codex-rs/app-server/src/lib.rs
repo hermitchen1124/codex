@@ -80,6 +80,14 @@ pub use crate::transport::AppServerTransport;
 
 const LOG_FORMAT_ENV_VAR: &str = "LOG_FORMAT";
 
+#[cfg(not(target_os = "macos"))]
+pub fn prepare_process_proxy_env_for_macos() {}
+
+#[cfg(target_os = "macos")]
+pub fn prepare_process_proxy_env_for_macos() {
+    macos_proxy_env::ensure_proxy_env_from_macos_network_settings();
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum LogFormat {
     Default,
@@ -343,8 +351,6 @@ pub async fn run_main_with_transport(
     default_analytics_enabled: bool,
     transport: AppServerTransport,
 ) -> IoResult<()> {
-    macos_proxy_env::ensure_proxy_env_from_macos_network_settings();
-
     let (transport_event_tx, mut transport_event_rx) =
         mpsc::channel::<TransportEvent>(CHANNEL_CAPACITY);
     let (outgoing_tx, mut outgoing_rx) = mpsc::channel::<OutgoingEnvelope>(CHANNEL_CAPACITY);

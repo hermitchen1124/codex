@@ -24,6 +24,8 @@ struct AppServerArgs {
 }
 
 fn main() -> anyhow::Result<()> {
+    codex_app_server::prepare_process_proxy_env_for_macos();
+
     arg0_dispatch_or_else(|arg0_paths: Arg0DispatchPaths| async move {
         let args = AppServerArgs::parse();
         let managed_config_path = managed_config_path_from_debug_env();
