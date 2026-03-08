@@ -111,7 +111,7 @@ fn set_env_if_unset(keys: &[&str], value: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 fn read_scutil_proxy_output() -> std::io::Result<String> {
-    let output = std::process::Command::new("scutil")
+    let output = std::process::Command::new("/usr/sbin/scutil")
         .arg("--proxy")
         .output()?;
     if !output.status.success() {
